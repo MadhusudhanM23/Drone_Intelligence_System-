@@ -1,0 +1,154 @@
+Migrate Backend from Python FastAPI to Java Spring Boot (Revised)
+Goal
+Replace the existing Python FastAPI services with a Java Spring Boot backend while preserving the same API contract. Keep the RAG component in Python.
+
+User Review Required
+Breaking change: All backend code will be rewritten in Java. Front‑end URLs stay the same.
+Docker image names: Existing images (drone-intel-backend, drone-intel-frontend) will be renamed to drone-intel-backend-java and drone-intel-frontend respectively.
+Open Questions
+None – the user has approved the plan.
+Proposed Changes
+1. Project Structure
+Existing (Python)	New (Java)	Action
+api/ (FastAPI routers)	java-backend/src/main/java/com/drone/backend/ (Spring Controllers)	Create new package, move each router to a matching controller.
+requirements.txt	java-backend/pom.xml (Maven)	Create Maven build file (see below).
+Dockerfile.backend	Updated to build Java image (see Docker changes).	Edit.
+docker-compose.yml	Update image names.	Edit.
+venv/, __pycache__/	Delete	Remove.
+Z_Interview_Guide/	Leave untouched.	
+rag/ (Python)	Keep as‑is; will be invoked from Java via a subprocess.	
+2. Build Tool & Java Version
+Maven is chosen because it integrates well with Java 8, is widely used, and requires no additional configuration files beyond pom.xml.
+The project will target Java 8 (1.8) to maximise compatibility with existing environments. All dependencies (Spring Boot 2.7.x) support Java 8.
+If later you wish to upgrade, the pom.xml can be edited to a newer Spring Boot version.
+3. Core Backend Rewrites (Java Controllers)
+ComplianceController.java – POST /check/compliance implements the same keyword/weight logic.
+ChatController.java & ChatService.java – RAG chat endpoint. Calls the existing Python RAG service via ProcessBuilder (e.g., python -m rag.rag_service). Health endpoint unchanged.
+UploadController.java – Handles document upload, batch upload, status, delete, list. Uses Java NIO for file I/O; after saving a file it invokes the Python ingestion script (python -m rag.ingest_data).
+DTO classes (ChatRequest, ChatResponse, etc.) mirror the Pydantic models.
+Validation via javax.validation annotations; errors mapped to HTTP 400/500.
+4. Maven pom.xml
+xml
+
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.drone</groupId>
+  <artifactId>backend</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+  <properties>
+    <java.version>1.8</java.version>
+    <spring.boot.version>2.7.12</spring.boot.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+      <version>${spring.boot.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+      <version>${spring.boot.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.9.2</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.10.1</version>
+        <configuration>
+          <source>${java.version}</source>
+          <target>${java.version}</target>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring.boot.version}</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+5. Docker Changes
+Dockerfile.backend (updated)
+
+Dockerfile
+
+# Build stage
+FROM eclipse-temurin:8-jdk-alpine AS build
+WORKDIR /app
+COPY java-backend/pom.xml ./
+COPY java-backend/src ./src
+RUN ./mvnw -B package -DskipTests
+# Runtime stage
+FROM eclipse-temurin:8-jre-alpine
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+EXPOSE 8000
+ENTRYPOINT ["java","-jar","/app/app.jar"]
+docker-compose.yml (updated image names)
+
+yaml
+
+services:
+  backend:
+    image: drone-intel-backend-java:latest   # renamed
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: drone-intel-backend-java
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data/chromadb:/app/data/chromadb
+      - ./data/uploaded_documents:/app/data/uploaded_documents
+    networks:
+      - drone-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+  frontend:
+    # unchanged (still uses Dockerfile.frontend)
+    ...
+The frontend service name stays the same; only the backend image/tag changes.
+
+6. Keep RAG in Python
+The Python RAG service will run in its own container (or as a subprocess launched by the Java controller). No code changes needed in rag/.
+Ensure python3 is installed in the Java container if you use subprocess; otherwise, add a separate docker-compose service rag-python and let Java call its HTTP endpoint.
+7. Cleanup
+Delete venv/, __pycache__/, requirements.txt, and any Python‑only test files.
+Retain Z_Interview_Guide untouched.
+8. Verification Plan
+Step	Method
+Compile	mvn clean package – should succeed on Java 8.
+Docker build	docker compose build – verify images drone-intel-backend-java and frontend build.
+Run	docker compose up -d – check healthchecks succeed.
+API contract	curl -X POST http://localhost:8000/check/compliance … – compare JSON with Python version.
+RAG integration	Send a chat request; Java controller should invoke the Python RAG script and return the same schema.
+Front‑end sanity	Load the React UI; ensure it can talk to the Java backend without changes.
+Unit tests	Execute JUnit suite; aim for ≥80 % coverage on core logic.
+Cleanup validation	Confirm removed directories no longer exist in the repo.
+Summary – The plan now uses Maven (Java 8) for maximum compatibility, renames Docker images to drone-intel-backend-java, retains the existing Python RAG component, and outlines all necessary code, Docker, and cleanup steps.

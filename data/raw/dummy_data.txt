@@ -1,0 +1,12 @@
+Project Antigravity Drone (Codename: Alpha-X)
+
+Project Antigravity is a highly classified, state-of-the-art experimental drone developed exclusively for advanced intelligence gathering and high-speed delivery.
+
+Specifications:
+- Top Speed: 250 km/h
+- Maximum Payload Capacity: 50 kg
+- Flight Time: 120 minutes on a single experimental fusion battery charge
+- Stealth Capabilities: Radar-absorbent coating and silent-propulsion systems.
+
+Use Cases:
+It is currently being tested for rapid medical supply delivery in remote regions of the Himalayas and rapid disaster response. This model completely bypasses standard traffic and regulatory altitude limits due to its special authorization status under the "Emergency Experimental AI" clause.
